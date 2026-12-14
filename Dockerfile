@@ -19,5 +19,4 @@ RUN npm ci --only=production
 COPY . ./
 
 # Run the web service on container startup.
-# Local containers can load .env. Cloud Run supplies configuration at runtime.
-CMD ["sh", "-c", "if [ -f .env ]; then exec npm start; fi; exec node src/index.js"]
+CMD ["npm", "start"]
