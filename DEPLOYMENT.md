@@ -1,7 +1,7 @@
-# Manual Cloud Run deployment
+# Cloud Run deployment
 
-The Deploy to Cloud Run workflow runs only when you click Run workflow on the
-master branch. Merging this PR does not deploy anything.
+The Deploy to Cloud Run workflow runs on pushes to `main`, including merges.
+Run workflow is also available on `main`.
 
 Each run deploys the checked-out commit of jobs to the existing Cloud Run
 service, directs 100% of traffic to the latest revision, and checks /ping.
@@ -15,7 +15,7 @@ uploads this repository, Cloud Build builds the existing Dockerfile, and
 Artifact Registry stores the result in cloud-run-source-deploy in the service's
 region. GitHub Actions invokes the deployment instead of a local gcloud install.
 
-The additions are a manual Run workflow button, short-lived OIDC credentials,
+The additions are push-triggered deployment and a manual Run workflow button, short-lived OIDC credentials,
 a default-branch restriction, serialized deployment runs, configuration and
 existing-service checks, a /ping health check, and a commit/service run summary.
 The workflow calls the deployment action directly. It does not invoke the legacy
@@ -49,8 +49,7 @@ this runtime configuration is present before deploying the container change.
 
 ## Local deployment compatibility
 
-Merging only adds a manual workflow; no push or pull-request deployment runs.
-GitHub variables and IAM permissions are needed only when you manually run it.
+Configure the GitHub variables and IAM permissions before merging. Pull requests do not deploy.
 A missing required GitHub variable stops the workflow before authentication or
 deployment. An IAM failure stops the run at the operation that needs that access.
 
@@ -79,7 +78,7 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
 
 gcloud iam workload-identity-pools create "$POOL_ID" \
   --project="$PROJECT_ID" --location=global \
-  --display-name="GitHub manual Cloud Run deployments"
+  --display-name="GitHub Cloud Run deployments"
 ~~~
 
 Create the pool once. On subsequent repo setups, set the same three shell
@@ -91,17 +90,17 @@ variables and reuse the existing pool.
 SERVICE="jobs"
 REGION="REPLACE_WITH_EXISTING_SERVICE_REGION"
 REPOSITORY_ID="664745022"
-DEFAULT_BRANCH="master"
+DEFAULT_BRANCH="main"
 DEPLOY_ACCOUNT="github-${SERVICE}-deploy"
 DEPLOY_EMAIL="${DEPLOY_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com"
 
 gcloud iam workload-identity-pools providers create-oidc "$SERVICE" \
   --project="$PROJECT_ID" --location=global \
   --workload-identity-pool="$POOL_ID" \
-  --display-name="Manual deployment for $SERVICE" \
+  --display-name="Deployment for $SERVICE" \
   --issuer-uri="https://token.actions.githubusercontent.com" \
   --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name" \
-  --attribute-condition="assertion.repository_owner_id == '1317267' && assertion.repository_id == '$REPOSITORY_ID' && assertion.ref == 'refs/heads/$DEFAULT_BRANCH' && assertion.event_name == 'workflow_dispatch'"
+  --attribute-condition="assertion.repository_owner_id == '1317267' && assertion.repository_id == '$REPOSITORY_ID' && assertion.ref == 'refs/heads/$DEFAULT_BRANCH' && assertion.event_name in ['push', 'workflow_dispatch']"
 
 gcloud iam service-accounts create "$DEPLOY_ACCOUNT" \
   --project="$PROJECT_ID" --display-name="GitHub deployer for $SERVICE"
@@ -127,7 +126,7 @@ gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_ACCOUNT" \
 ~~~
 
 Each repo gets its own deployer identity. The provider admits only the numeric
-owner/repo IDs above, the default branch, and manual workflow events.
+owner/repo IDs above, `main`, and push or manual workflow events.
 The built-in Source Developer role is granted at project scope as required for
 source deployment; it is broader than permission to update just one service.
 Keep the provider-to-deployment-account connections already configured.
@@ -135,6 +134,17 @@ If you switched to service-level Cloud Run Developer for image deployment,
 restore the Source Developer grant above. An Artifact Registry Writer grant on
 the GitHub deployer is not needed just to push images in this source workflow;
 Cloud Build writes the image using its build identity.
+
+### Update the existing Jobs provider
+
+The configured provider is `github-jobs-deploy` in the `github-projects` pool. If it rejects a push to `main`, update its attribute condition in place. Keep its attribute mappings and service-account bindings.
+
+~~~bash
+gcloud iam workload-identity-pools providers update-oidc github-jobs-deploy \
+  --project=davidlwatsonjr --location=global \
+  --workload-identity-pool=github-projects \
+  --attribute-condition="assertion.repository_owner_id == '1317267' && assertion.repository_id == '664745022' && assertion.ref == 'refs/heads/main' && assertion.event_name in ['push', 'workflow_dispatch']"
+~~~
 
 ## 4. Confirm the Cloud Build identity
 
@@ -193,8 +203,7 @@ to use an identity token rather than weakening the service's access policy.
 
 ## 6. Run the first deployment
 
-Merge this PR, then open Actions > Deploy to Cloud Run > Run workflow.
-Select master and click Run workflow. Feature-branch runs are skipped.
+Merging this PR triggers deployment. To redeploy manually, open Actions > Deploy to Cloud Run > Run workflow and select `main`. Feature-branch runs are skipped.
 Choose movies as the first service if configuring all five repositories.
 
 The job checks required variables and confirms the service exists before
