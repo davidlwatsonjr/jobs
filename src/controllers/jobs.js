@@ -13,7 +13,6 @@ const FEED_URLS = {
     "https://weworkremotely.com/categories/remote-programming-jobs.rss",
 };
 
-const MAX_LISTINGS = 100;
 const defaultSavedJobsFilename = "jobs/jobs.json";
 
 const getJobs = async (req, res) => {
@@ -63,8 +62,7 @@ const getJobs = async (req, res) => {
   const userJobsSettings = userJobsSettingsResponse?.ok
     ? await userJobsSettingsResponse.json()
     : [];
-  const visibleJobs = jobs.slice(0, MAX_LISTINGS);
-  for (const job of visibleJobs) {
+  for (const job of jobs) {
     const userJobSettings = userJobsSettings?.find(
       (userJobSetting) => userJobSetting.fullLinkMD5 === job.fullLinkMD5,
     );
@@ -73,7 +71,7 @@ const getJobs = async (req, res) => {
     }
   }
 
-  res.send({ jobs: visibleJobs });
+  res.send({ jobs });
 };
 
 const putJob = async (req, res) => {

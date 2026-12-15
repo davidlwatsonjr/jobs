@@ -84,7 +84,7 @@ test("controller refreshes metadata, preserves saved state, and keeps new provid
   const response = { send: t.mock.fn() };
   await module.exports.getJobs({ headers: { "x-useruuid": "fixture" }, query: {} }, response);
   const { jobs } = response.send.mock.calls[0].arguments[0];
-  assert.equal(jobs.length, 100);
+  assert.equal(jobs.length, 102);
   assert.equal(jobs[0].fullLinkMD5, "provider");
   assert.equal(jobs[0].applied, true);
   assert.equal(jobs[1].title, "Refreshed title");
