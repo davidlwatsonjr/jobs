@@ -37,10 +37,7 @@ const getJobs = async (req, res) => {
     userJobsSettingsPromise,
   ]);
   const legacyJobs = [...braintrustJobs, ...feedsJobs];
-  const pilot = process.env.JOB_SOURCE_PILOT === "true";
-  const currentJobs = pilot
-    ? dedupeAndRankJobs([...legacyJobs, ...providerJobs])
-    : legacyJobs.sort((a, b) => new Date(b.createdDate) - new Date(a.createdDate));
+  const currentJobs = dedupeAndRankJobs([...legacyJobs, ...providerJobs]);
   const legacyIds = new Set(legacyJobs.map(({ fullLinkMD5 }) => fullLinkMD5));
   const savedJobs = savedJobsResponse?.ok ? await savedJobsResponse.json() : [];
 

@@ -16,13 +16,7 @@ test("ranks leadership and preserves distinct URLs and existing identities", () 
   assert.equal(getJobMatchScore({ title: "Contractor Portal Developer" }), 0);
 });
 
-test("pilot is opt-in, isolates failures, validates rows and shares requests", async (t) => {
-  const previous = process.env.JOB_SOURCE_PILOT;
-  t.after(() => {
-    if (previous === undefined) delete process.env.JOB_SOURCE_PILOT;
-    else process.env.JOB_SOURCE_PILOT = previous;
-  });
-
+test("provider fetching isolates failures, validates rows and shares requests", async (t) => {
   const url = "https://jobicy.com/jobs/123";
   const calls = [];
   t.mock.method(globalThis, "fetch", async (target, options) => {
@@ -48,11 +42,6 @@ test("pilot is opt-in, isolates failures, validates rows and shares requests", a
     return { ok: false, status: 503 };
   });
 
-  process.env.JOB_SOURCE_PILOT = "false";
-  assert.deepEqual(await getProviderJobs(), []);
-  assert.equal(calls.length, 0);
-
-  process.env.JOB_SOURCE_PILOT = "true";
   const [first, second] = await Promise.all([getProviderJobs(), getProviderJobs()]);
   assert.deepEqual(first, second);
   assert.equal(calls.filter((url) => url.includes("jobicy.com")).length, 1);
@@ -69,7 +58,7 @@ test("controller refreshes metadata, preserves saved state, and keeps new provid
   const vm = require("node:vm");
   const previous = { title: "Old title", fullLinkMD5: "legacy", emailed: true };
   const legacy = { title: "Refreshed title", fullLinkMD5: "legacy", fullLink: "https://example.com/legacy" };
-  const provider = { title: "Principal Engineer", fullLinkMD5: "pilot", fullLink: "https://example.com/pilot" };
+  const provider = { title: "Principal Engineer", fullLinkMD5: "provider", fullLink: "https://example.com/pilot" };
   const modules = {
     "../lib/braintrust": { getOpenEngineeringJobs: async () => [legacy] },
     "../lib/feeds": { getFeedsResults: async () => [] },
@@ -78,7 +67,7 @@ test("controller refreshes metadata, preserves saved state, and keeps new provid
     "../util/isUUID": { isUUID: () => true },
     "../lib/storage": {
       getFile: async (path) => ({ ok: true, json: async () =>
-        path.includes("by-user-uuid") ? [{ fullLinkMD5: "pilot", applied: true }] : [previous] }),
+        path.includes("by-user-uuid") ? [{ fullLinkMD5: "provider", applied: true }] : [previous] }),
       saveFile: t.mock.fn(),
     },
     "../lib/emailer": { emailUnemailedJobs: t.mock.fn() },
@@ -86,12 +75,12 @@ test("controller refreshes metadata, preserves saved state, and keeps new provid
   };
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(require.resolve("../src/controllers/jobs"), "utf8"), {
-    module, require: (id) => modules[id], process: { env: { JOB_SOURCE_PILOT: "true" } },
+    module, require: (id) => modules[id], process: { env: {} },
   });
   const response = { send: t.mock.fn() };
   await module.exports.getJobs({ headers: { "x-useruuid": "fixture" }, query: {} }, response);
   const { jobs } = response.send.mock.calls[0].arguments[0];
-  assert.equal(jobs[0].fullLinkMD5, "pilot");
+  assert.equal(jobs[0].fullLinkMD5, "provider");
   assert.equal(jobs[0].applied, true);
   assert.equal(jobs[1].title, "Refreshed title");
   assert.equal(jobs[1].emailed, true);

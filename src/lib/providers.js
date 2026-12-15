@@ -267,7 +267,6 @@ const getAshbyJobs = async () => {
 };
 
 const getProviderJobs = async () => {
-  if (process.env.JOB_SOURCE_PILOT !== "true") return [];
   const results = await Promise.allSettled([
     getJobicyJobs(),
     getHimalayasJobs(),
