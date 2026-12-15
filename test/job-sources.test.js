@@ -39,7 +39,7 @@ test("pilot is opt-in, isolates failures, validates rows and shares requests", a
       if (target.includes("engineering+manager")) {
         return { ok: true, json: async () => ({ jobs: [
           { guid: "1", title: "Engineering Manager", applicationLink: "https://himalayas.app/jobs/1",
-            salaryPeriod: "hourly", minSalary: 120, pubDate: 1760000000000 },
+            salaryPeriod: "hourly", minSalary: 120, pubDate: 1760000000 },
         ] }) };
       }
       if (target.includes("ai+consultant")) throw new Error("provider unavailable");
@@ -61,6 +61,7 @@ test("pilot is opt-in, isolates failures, validates rows and shares requests", a
   assert.equal(first[0].fullLinkMD5, md5(url));
   assert.equal(first[0].createdDate, undefined);
   assert.equal(first[1].salaryPeriod, "hourly");
+  assert.equal(first[1].publishedAt, new Date(1760000000000).toISOString());
 });
 
 test("controller refreshes metadata, preserves saved state, and keeps new providers out of legacy notifications", async (t) => {

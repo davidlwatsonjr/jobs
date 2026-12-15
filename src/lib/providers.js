@@ -103,6 +103,7 @@ const getJobicyJobs = async () => {
         salaryMin: job.salaryMin,
         salaryMax: job.salaryMax,
         salaryCurrency: job.salaryCurrency,
+        salaryPeriod: job.salaryPeriod,
         publishedAt: job.pubDate,
         fullLink: job.url,
       }),
@@ -132,7 +133,7 @@ const getHimalayasJobs = async () => {
         salaryMax: job.maxSalary,
         salaryCurrency: job.currency,
         salaryPeriod: job.salaryPeriod,
-        publishedAt: job.pubDate,
+        publishedAt: Number.isFinite(job.pubDate) ? job.pubDate * 1000 : undefined,
         fullLink: job.applicationLink,
       }),
     );
