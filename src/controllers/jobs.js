@@ -2,6 +2,8 @@ const { getOpenEngineeringJobs } = require("../lib/braintrust");
 const { emailUnemailedJobs } = require("../lib/emailer");
 const { textRandomJob } = require("../lib/texter");
 const { getFeedsResults } = require("../lib/feeds");
+const { getProviderJobs } = require("../lib/providers");
+const { dedupeAndRankJobs } = require("../lib/jobRanking");
 const { getFile, saveFile } = require("../lib/storage");
 const { isUUID } = require("../util/isUUID");
 
@@ -24,32 +26,31 @@ const getJobs = async (req, res) => {
   const [
     braintrustJobs,
     feedsJobs,
+    providerJobs,
     savedJobsResponse,
     userJobsSettingsResponse,
   ] = await Promise.all([
     getOpenEngineeringJobs(),
     getFeedsResults(Object.values(FEED_URLS)),
+    getProviderJobs(),
     getFile(defaultSavedJobsFilename),
     userJobsSettingsPromise,
   ]);
-  const currentJobs = [...braintrustJobs, ...feedsJobs];
+  const legacyJobs = [...braintrustJobs, ...feedsJobs];
+  const currentJobs = dedupeAndRankJobs([...legacyJobs, ...providerJobs]);
+  const legacyIds = new Set(legacyJobs.map(({ fullLinkMD5 }) => fullLinkMD5));
   const savedJobs = savedJobsResponse?.ok ? await savedJobsResponse.json() : [];
 
-  const newCurrentJobs = currentJobs.filter(
-    ({ fullLinkMD5 }) =>
-      !savedJobs.find((job) => job.fullLinkMD5 === fullLinkMD5),
-  );
-
-  const savedCurrentJobs = savedJobs.filter(({ fullLinkMD5 }) =>
-    currentJobs.find((job) => job.fullLinkMD5 === fullLinkMD5),
-  );
-
-  const jobs = [...newCurrentJobs, ...savedCurrentJobs];
-  jobs.sort((a, b) => new Date(b.createdDate) - new Date(a.createdDate));
+  const savedById = new Map(savedJobs.map((job) => [job.fullLinkMD5, job]));
+  const jobs = currentJobs.map((job) => ({ ...savedById.get(job.fullLinkMD5), ...job }));
+  const legacyNotificationJobs = jobs.filter(({ fullLinkMD5 }) => legacyIds.has(fullLinkMD5));
 
   await Promise.all([
-    emailUnemailedJobs(jobs, emailToAddress),
-    textRandomJob(newCurrentJobs, textToNumber),
+    emailUnemailedJobs(legacyNotificationJobs, emailToAddress),
+    textRandomJob(
+      legacyNotificationJobs.filter(({ fullLinkMD5 }) => !savedById.has(fullLinkMD5)),
+      textToNumber,
+    ),
   ]);
 
   saveFile(defaultSavedJobsFilename, JSON.stringify(jobs));
