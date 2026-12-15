@@ -25,17 +25,22 @@
   "dependencies": {
     "@davidlwatsonjr/fetch-retry-with-cache": "^1.0.1",
     "@davidlwatsonjr/microservice-middleware": "^1.0.0",
-    "@google-cloud/storage": "^7.9.0",
+    "@google-cloud/storage": "^9.1.0",
     "cors": "^2.8.5",
-    "express": "^4.18.2",
+    "express": "^4.22.3",
     "fetch-retry": "^5.0.0",
     "memory-cache": "^0.2.0",
     "rss-to-json": "^2.1.1"
   },
   "devDependencies": {
-    "eslint": "^8.57.1",
+    "eslint": "^10.17.0",
     "eslint-config-google": "^0.14.0",
     "eslint-config-prettier": "^9.1.0",
     "prettier": "^3.3.3"
+  },
+  "overrides": {
+    "rss-to-json": {
+      "fast-xml-parser": "^5.12.1"
+    }
   }
 }
