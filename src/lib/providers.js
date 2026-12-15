@@ -1,12 +1,5 @@
 const { md5 } = require("../util/md5");
 
-const SEARCH_TERMS = [
-  "engineering manager",
-  "solutions architect",
-  "ai consultant",
-  "principal engineer",
-];
-
 const splitEnvList = (value) =>
   value
     ? value
@@ -28,6 +21,7 @@ const normalizeJob = ({
   sourceId,
   title,
   company,
+  category,
   location,
   employmentType,
   seniority,
@@ -36,6 +30,8 @@ const normalizeJob = ({
   salaryCurrency,
   salaryPeriod,
   publishedAt,
+  updatedAt,
+  description,
   fullLink,
 }) => {
   if (typeof title !== "string" || !title.trim() || typeof fullLink !== "string") {
@@ -52,6 +48,7 @@ const normalizeJob = ({
     sourceId: sourceId?.toString(),
     title,
     company,
+    category,
     location,
     employmentType,
     seniority,
@@ -61,6 +58,8 @@ const normalizeJob = ({
     salaryPeriod,
     publishedAt: validDate?.toISOString(),
     createdDate: validDate?.toLocaleDateString(),
+    updatedAt,
+    description: typeof description === "string" ? description.slice(0, 1500) : undefined,
     fullLink,
     fullLinkMD5: md5(fullLink),
   };
@@ -88,7 +87,7 @@ const requestJson = (url, source) => {
 };
 
 const getJobicyJobs = async () => {
-  const params = new URLSearchParams({ count: 100, geo: "usa", tag: "engineering" });
+  const params = new URLSearchParams({ count: 100 });
   const response = await requestJson(`https://jobicy.com/api/jobs?${params}`, "Jobicy");
   return rows(response?.jobs)
     .map((job) =>
@@ -97,6 +96,7 @@ const getJobicyJobs = async () => {
         sourceId: job.id,
         title: job.jobTitle,
         company: job.companyName,
+        category: job.jobIndustry,
         location: job.jobGeo,
         employmentType: job.jobType,
         seniority: job.jobLevel,
@@ -105,21 +105,15 @@ const getJobicyJobs = async () => {
         salaryCurrency: job.salaryCurrency,
         salaryPeriod: job.salaryPeriod,
         publishedAt: job.pubDate,
+        description: job.jobExcerpt,
         fullLink: job.url,
       }),
     );
 };
 
 const getHimalayasJobs = async () => {
-  const urls = SEARCH_TERMS.map((q) => {
-    const params = new URLSearchParams({ q, country: "US", sort: "recent" });
-    return `https://himalayas.app/jobs/api/search?${params}`;
-  });
-  const responses = await Promise.all(
-    urls.map((url) => requestJson(url, "Himalayas")),
-  );
-  return responses
-    .flatMap((response) => rows(response?.jobs))
+  const response = await requestJson("https://himalayas.app/jobs/api?limit=100", "Himalayas");
+  return rows(response?.jobs)
     .map((job) =>
       normalizeJob({
         source: "Himalayas",
@@ -134,6 +128,7 @@ const getHimalayasJobs = async () => {
         salaryCurrency: job.currency,
         salaryPeriod: job.salaryPeriod,
         publishedAt: Number.isFinite(job.pubDate) ? job.pubDate * 1000 : undefined,
+        description: job.excerpt,
         fullLink: job.applicationLink,
       }),
     );
@@ -144,23 +139,15 @@ const getAdzunaJobs = async () => {
   if (!ADZUNA_APP_ID || !ADZUNA_APP_KEY) {
     return [];
   }
-  const urls = SEARCH_TERMS.map((what) => {
-    const params = new URLSearchParams({
-      app_id: ADZUNA_APP_ID,
-      app_key: ADZUNA_APP_KEY,
-      results_per_page: 50,
-      what,
-      where: "remote",
-      sort_by: "date",
-      "content-type": "application/json",
-    });
-    return `https://api.adzuna.com/v1/api/jobs/us/search/1?${params}`;
+  const params = new URLSearchParams({
+    app_id: ADZUNA_APP_ID,
+    app_key: ADZUNA_APP_KEY,
+    results_per_page: 50,
+    sort_by: "date",
+    "content-type": "application/json",
   });
-  const responses = await Promise.all(
-    urls.map((url) => requestJson(url, "Adzuna")),
-  );
-  return responses
-    .flatMap((response) => rows(response?.results))
+  const response = await requestJson(`https://api.adzuna.com/v1/api/jobs/us/search/1?${params}`, "Adzuna");
+  return rows(response?.results)
     .map((job) =>
       normalizeJob({
         source: "Adzuna",
@@ -174,6 +161,7 @@ const getAdzunaJobs = async () => {
         salaryMin: job.salary_min,
         salaryMax: job.salary_max,
         publishedAt: job.created,
+        description: job.description,
         fullLink: job.redirect_url,
       }),
     );
@@ -200,7 +188,7 @@ const getGreenhouseJobs = async () => {
         title: job.title,
         company: board,
         location: job.location?.name,
-        publishedAt: job.updated_at,
+        updatedAt: job.updated_at,
         fullLink: job.absolute_url,
       }),
     ),
@@ -259,7 +247,8 @@ const getAshbyJobs = async () => {
         salaryMin: job.compensation?.minValue,
         salaryMax: job.compensation?.maxValue,
         salaryCurrency: job.compensation?.currencyCode,
-        publishedAt: job.publishedAt || job.updatedAt,
+        publishedAt: job.publishedAt,
+        updatedAt: job.updatedAt,
         fullLink: job.jobUrl || job.applyUrl,
       }),
     ),
