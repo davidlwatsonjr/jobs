@@ -1,5 +1,12 @@
 const { md5 } = require("../util/md5");
 
+const DISCOVERY_QUERIES = [
+  "engineering manager",
+  "solutions architect",
+  "ai consultant",
+  "principal engineer",
+];
+
 const splitEnvList = (value) =>
   value
     ? value
@@ -87,9 +94,11 @@ const requestJson = (url, source) => {
 };
 
 const getJobicyJobs = async () => {
-  const params = new URLSearchParams({ count: 100 });
-  const response = await requestJson(`https://jobicy.com/api/jobs?${params}`, "Jobicy");
-  return rows(response?.jobs)
+  const broad = await requestJson("https://jobicy.com/api/jobs?count=100", "Jobicy");
+  const params = new URLSearchParams({ count: 100, geo: "usa", tag: "engineering" });
+  const targeted = await requestJson(`https://jobicy.com/api/jobs?${params}`, "Jobicy");
+  return [broad, targeted]
+    .flatMap((response) => rows(response?.jobs))
     .map((job) =>
       normalizeJob({
         source: "Jobicy",
@@ -112,8 +121,16 @@ const getJobicyJobs = async () => {
 };
 
 const getHimalayasJobs = async () => {
-  const response = await requestJson("https://himalayas.app/jobs/api?limit=100", "Himalayas");
-  return rows(response?.jobs)
+  const urls = [
+    "https://himalayas.app/jobs/api?limit=100",
+    ...DISCOVERY_QUERIES.map((q) => {
+      const params = new URLSearchParams({ q, country: "US", sort: "recent" });
+      return `https://himalayas.app/jobs/api/search?${params}`;
+    }),
+  ];
+  const responses = await Promise.all(urls.map((url) => requestJson(url, "Himalayas")));
+  return responses
+    .flatMap((response) => rows(response?.jobs))
     .map((job) =>
       normalizeJob({
         source: "Himalayas",
@@ -146,8 +163,19 @@ const getAdzunaJobs = async () => {
     sort_by: "date",
     "content-type": "application/json",
   });
-  const response = await requestJson(`https://api.adzuna.com/v1/api/jobs/us/search/1?${params}`, "Adzuna");
-  return rows(response?.results)
+  const endpoint = "https://api.adzuna.com/v1/api/jobs/us/search/1";
+  const urls = [
+    `${endpoint}?${params}`,
+    ...DISCOVERY_QUERIES.map((what) => {
+      const query = new URLSearchParams(params);
+      query.set("what", what);
+      query.set("where", "remote");
+      return `${endpoint}?${query}`;
+    }),
+  ];
+  const responses = await Promise.all(urls.map((url) => requestJson(url, "Adzuna")));
+  return responses
+    .flatMap((response) => rows(response?.results))
     .map((job) =>
       normalizeJob({
         source: "Adzuna",

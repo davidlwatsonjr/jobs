@@ -91,7 +91,15 @@ const searchOpenJobs = async (criteria = {}, narrowAvailability = true) => {
   }));
 };
 
-const getOpenJobs = () => searchOpenJobs({}, false);
+const getOpenJobs = async () => {
+  const results = await Promise.allSettled([
+    searchOpenJobs({}, false),
+    getOpenEngineeringJobs(),
+  ]);
+  return results.flatMap((result) =>
+    result.status === "fulfilled" ? result.value : [],
+  );
+};
 
 const getOpenEngineeringJobs = async () => {
   return await searchOpenJobs({ role: ENGINEERING_ROLE_ID });

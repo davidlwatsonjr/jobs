@@ -22,6 +22,11 @@ test("provider fetching isolates failures, validates rows and shares requests", 
   t.mock.method(globalThis, "fetch", async (target, options) => {
     assert.ok(options.signal instanceof AbortSignal);
     calls.push(target);
+    if (target.includes("jobicy.com") && new URL(target).searchParams.has("tag")) {
+      return { ok: true, json: async () => ({ jobs: [
+        { id: 125, jobTitle: "Forward Deployed AI Solutions Architect", url: "https://jobicy.com/jobs/125" },
+      ] }) };
+    }
     if (target.includes("jobicy.com")) {
       return { ok: true, json: async () => ({ jobs: [
         null,
@@ -44,13 +49,14 @@ test("provider fetching isolates failures, validates rows and shares requests", 
 
   const [first, second] = await Promise.all([getProviderJobs(), getProviderJobs()]);
   assert.deepEqual(first, second);
-  assert.equal(calls.filter((url) => url.includes("jobicy.com")).length, 1);
-  assert.equal(calls.filter((url) => url.includes("himalayas.app")).length, 1);
-  assert.deepEqual(first.map((job) => job.source), ["Jobicy", "Himalayas"]);
+  assert.equal(calls.filter((url) => url.includes("jobicy.com")).length, 2);
+  assert.equal(calls.filter((url) => url.includes("himalayas.app")).length, 5);
+  assert.deepEqual(first.map((job) => job.source), ["Jobicy", "Jobicy", "Himalayas"]);
   assert.equal(first[0].fullLinkMD5, md5(url));
   assert.equal(first[0].createdDate, undefined);
-  assert.equal(first[1].salaryPeriod, "hourly");
-  assert.equal(first[1].publishedAt, new Date(1760000000000).toISOString());
+  assert.equal(first[1].title, "Forward Deployed AI Solutions Architect");
+  assert.equal(first[2].salaryPeriod, "hourly");
+  assert.equal(first[2].publishedAt, new Date(1760000000000).toISOString());
 });
 
 test("controller refreshes metadata, preserves saved state, and keeps new providers out of legacy notifications", async (t) => {
