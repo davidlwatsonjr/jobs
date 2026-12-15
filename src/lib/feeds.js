@@ -14,7 +14,13 @@ const getFeedsResults = async (feedUrls) => {
   );
 
   return feedResults
-    .flatMap((feedResult) => feedResult.items)
+    .flatMap((feedResult, index) =>
+      (feedResult.items ?? []).filter((job) => job?.link).map((job) => ({
+        ...job,
+        source: new URL(feedUrls[index]).hostname,
+        publishedAt: new Date(job.created).toJSON(),
+      })),
+    )
     .map((job) => ({
       fullLink: job.link,
       fullLinkMD5: md5(job.link),

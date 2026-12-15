@@ -1,19 +1,19 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { dedupeAndRankJobs, getJobMatchScore } = require("../src/lib/jobRanking");
+const { newestUniqueJobs } = require("../src/lib/jobFeed");
 const { getProviderJobs } = require("../src/lib/providers");
 const { md5 } = require("../src/util/md5");
 
-test("ranks leadership and preserves distinct URLs and existing identities", () => {
-  const old = { title: "Senior Engineering Manager", company: "Example",
-    fullLink: "https://example.com/jobs/1", fullLinkMD5: "original" };
-  const duplicate = { ...old, fullLinkMD5: "duplicate" };
-  const distinct = { ...old, fullLink: "https://example.com/jobs/2", fullLinkMD5: "distinct" };
-  const junior = { title: "Junior Developer", fullLink: "https://example.com/jobs/3" };
-  const ranked = dedupeAndRankJobs([junior, old, duplicate, distinct]);
-  assert.deepEqual(ranked.map((job) => job.fullLinkMD5), ["original", "distinct", undefined]);
-  assert.equal(old.matchScore, undefined);
-  assert.equal(getJobMatchScore({ title: "Contractor Portal Developer" }), 0);
+test("sorts by date before deduplicating", () => {
+  const jobs = Array.from({ length: 105 }, (_, id) => ({
+    title: String(id), fullLink: "https://example.com/" + id, createdDate: new Date(2024, 0, id + 1).toISOString(),
+  }));
+  const newer = { ...jobs[3], title: "newer copy", createdDate: "2025-01-01T00:00:00Z" };
+  const result = newestUniqueJobs([...jobs, newer]);
+  assert.equal(result.length, 105);
+  assert.equal(result[0], newer);
+  assert.equal(new Set(result.map((job) => job.fullLink)).size, 105);
+  assert.equal(result[1].title, "104");
 });
 
 test("provider fetching isolates failures, validates rows and shares requests", async (t) => {
@@ -30,7 +30,7 @@ test("provider fetching isolates failures, validates rows and shares requests", 
       ] }) };
     }
     if (target.includes("himalayas.app")) {
-      if (target.includes("engineering+manager")) {
+      if (target.includes("/jobs/api?")) {
         return { ok: true, json: async () => ({ jobs: [
           { guid: "1", title: "Engineering Manager", applicationLink: "https://himalayas.app/jobs/1",
             salaryPeriod: "hourly", minSalary: 120, pubDate: 1760000000 },
@@ -45,7 +45,7 @@ test("provider fetching isolates failures, validates rows and shares requests", 
   const [first, second] = await Promise.all([getProviderJobs(), getProviderJobs()]);
   assert.deepEqual(first, second);
   assert.equal(calls.filter((url) => url.includes("jobicy.com")).length, 1);
-  assert.equal(calls.filter((url) => url.includes("himalayas.app")).length, 4);
+  assert.equal(calls.filter((url) => url.includes("himalayas.app")).length, 1);
   assert.deepEqual(first.map((job) => job.source), ["Jobicy", "Himalayas"]);
   assert.equal(first[0].fullLinkMD5, md5(url));
   assert.equal(first[0].createdDate, undefined);
@@ -57,13 +57,17 @@ test("controller refreshes metadata, preserves saved state, and keeps new provid
   const fs = require("node:fs");
   const vm = require("node:vm");
   const previous = { title: "Old title", fullLinkMD5: "legacy", emailed: true };
-  const legacy = { title: "Refreshed title", fullLinkMD5: "legacy", fullLink: "https://example.com/legacy" };
-  const provider = { title: "Principal Engineer", fullLinkMD5: "provider", fullLink: "https://example.com/pilot" };
+  const legacy = { title: "Refreshed title", publishedAt: "2024-02-01", fullLinkMD5: "legacy", fullLink: "https://example.com/legacy" };
+  const extras = Array.from({ length: 100 }, (_, id) => ({
+    title: "Other role", fullLinkMD5: "extra" + id, fullLink: "https://example.com/" + id,
+    publishedAt: "2024-01-01T00:00:00Z",
+  }));
+  const provider = { title: "Principal Engineer", publishedAt: "2025-01-01T00:00:00Z", fullLinkMD5: "provider", fullLink: "https://example.com/pilot" };
   const modules = {
-    "../lib/braintrust": { getOpenEngineeringJobs: async () => [legacy] },
+    "../lib/braintrust": { getOpenJobs: async () => [legacy] },
     "../lib/feeds": { getFeedsResults: async () => [] },
-    "../lib/providers": { getProviderJobs: async () => [provider] },
-    "../lib/jobRanking": { dedupeAndRankJobs },
+    "../lib/providers": { getProviderJobs: async () => [provider, ...extras] },
+    "../lib/jobFeed": { newestUniqueJobs },
     "../util/isUUID": { isUUID: () => true },
     "../lib/storage": {
       getFile: async (path) => ({ ok: true, json: async () =>
@@ -80,6 +84,7 @@ test("controller refreshes metadata, preserves saved state, and keeps new provid
   const response = { send: t.mock.fn() };
   await module.exports.getJobs({ headers: { "x-useruuid": "fixture" }, query: {} }, response);
   const { jobs } = response.send.mock.calls[0].arguments[0];
+  assert.equal(jobs.length, 100);
   assert.equal(jobs[0].fullLinkMD5, "provider");
   assert.equal(jobs[0].applied, true);
   assert.equal(jobs[1].title, "Refreshed title");

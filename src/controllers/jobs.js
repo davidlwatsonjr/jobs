@@ -1,9 +1,9 @@
-const { getOpenEngineeringJobs } = require("../lib/braintrust");
+const { getOpenJobs } = require("../lib/braintrust");
 const { emailUnemailedJobs } = require("../lib/emailer");
 const { textRandomJob } = require("../lib/texter");
 const { getFeedsResults } = require("../lib/feeds");
 const { getProviderJobs } = require("../lib/providers");
-const { dedupeAndRankJobs } = require("../lib/jobRanking");
+const { newestUniqueJobs } = require("../lib/jobFeed");
 const { getFile, saveFile } = require("../lib/storage");
 const { isUUID } = require("../util/isUUID");
 
@@ -13,6 +13,7 @@ const FEED_URLS = {
     "https://weworkremotely.com/categories/remote-programming-jobs.rss",
 };
 
+const MAX_LISTINGS = 100;
 const defaultSavedJobsFilename = "jobs/jobs.json";
 
 const getJobs = async (req, res) => {
@@ -30,19 +31,23 @@ const getJobs = async (req, res) => {
     savedJobsResponse,
     userJobsSettingsResponse,
   ] = await Promise.all([
-    getOpenEngineeringJobs(),
+    getOpenJobs(),
     getFeedsResults(Object.values(FEED_URLS)),
     getProviderJobs(),
     getFile(defaultSavedJobsFilename),
     userJobsSettingsPromise,
   ]);
   const legacyJobs = [...braintrustJobs, ...feedsJobs];
-  const currentJobs = dedupeAndRankJobs([...legacyJobs, ...providerJobs]);
+  const currentJobs = newestUniqueJobs([...legacyJobs, ...providerJobs]);
   const legacyIds = new Set(legacyJobs.map(({ fullLinkMD5 }) => fullLinkMD5));
   const savedJobs = savedJobsResponse?.ok ? await savedJobsResponse.json() : [];
 
   const savedById = new Map(savedJobs.map((job) => [job.fullLinkMD5, job]));
-  const jobs = currentJobs.map((job) => ({ ...savedById.get(job.fullLinkMD5), ...job }));
+  const jobs = currentJobs.map((job) => {
+    const saved = { ...savedById.get(job.fullLinkMD5) };
+    delete saved.matchScore;
+    return { ...saved, ...job };
+  });
   const legacyNotificationJobs = jobs.filter(({ fullLinkMD5 }) => legacyIds.has(fullLinkMD5));
 
   await Promise.all([
@@ -58,7 +63,8 @@ const getJobs = async (req, res) => {
   const userJobsSettings = userJobsSettingsResponse?.ok
     ? await userJobsSettingsResponse.json()
     : [];
-  for (const job of jobs) {
+  const visibleJobs = jobs.slice(0, MAX_LISTINGS);
+  for (const job of visibleJobs) {
     const userJobSettings = userJobsSettings?.find(
       (userJobSetting) => userJobSetting.fullLinkMD5 === job.fullLinkMD5,
     );
@@ -67,7 +73,7 @@ const getJobs = async (req, res) => {
     }
   }
 
-  res.send({ jobs });
+  res.send({ jobs: visibleJobs });
 };
 
 const putJob = async (req, res) => {

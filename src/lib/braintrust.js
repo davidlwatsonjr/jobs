@@ -59,12 +59,11 @@ const getAllApplications = async () => {
   ).flat();
 };
 
-const makeJobsRequest = async (criteria = {}) => {
+const makeJobsRequest = async (criteria = {}, narrowAvailability = true) => {
   const paramString = new URLSearchParams({
     page: 1,
     ordering: "-created",
-    availability_from: 5,
-    availability_to: 40,
+    ...(narrowAvailability ? { availability_from: 5, availability_to: 40 } : {}),
     page_size: 100,
     ...criteria,
   });
@@ -80,15 +79,19 @@ const makeJobsRequest = async (criteria = {}) => {
   }
 };
 
-const searchOpenJobs = async (criteria = {}) => {
-  const openJobs = await makeJobsRequest(criteria);
-  return openJobs.results.map((job) => ({
+const searchOpenJobs = async (criteria = {}, narrowAvailability = true) => {
+  const openJobs = await makeJobsRequest(criteria, narrowAvailability);
+  return (Array.isArray(openJobs?.results) ? openJobs.results : []).map((job) => ({
+    source: "Braintrust",
+    publishedAt: job.created,
     fullLink: `https://app.usebraintrust.com/jobs/${job.id}`,
     fullLinkMD5: md5(`https://app.usebraintrust.com/jobs/${job.id}`),
     createdDate: new Date(job.created).toLocaleDateString(),
     ...job,
   }));
 };
+
+const getOpenJobs = () => searchOpenJobs({}, false);
 
 const getOpenEngineeringJobs = async () => {
   return await searchOpenJobs({ role: ENGINEERING_ROLE_ID });
@@ -128,6 +131,7 @@ const getBraintrustMatchLevels = async () => {
 
 module.exports = {
   getAllApplications,
+  getOpenJobs,
   getOpenEngineeringJobs,
   getUnappliedMatchingOpenEngineeringJobs,
 };
