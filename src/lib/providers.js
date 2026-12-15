@@ -1,4 +1,3 @@
-const { fetch } = require("@davidlwatsonjr/fetch-retry-with-cache");
 const { md5 } = require("../util/md5");
 
 const SEARCH_TERMS = [
@@ -16,12 +15,13 @@ const splitEnvList = (value) =>
         .filter(Boolean)
     : [];
 
-const toDateString = (value) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? new Date().toLocaleDateString()
-    : date.toLocaleDateString();
-};
+const providerCache = new Map();
+const PROVIDER_CACHE_MS = 60 * 60 * 1000;
+
+const rows = (value) =>
+  Array.isArray(value)
+    ? value.filter((row) => row && typeof row === "object")
+    : [];
 
 const normalizeJob = ({
   source,
@@ -34,52 +34,63 @@ const normalizeJob = ({
   salaryMin,
   salaryMax,
   salaryCurrency,
+  salaryPeriod,
   publishedAt,
-  description,
   fullLink,
-}) => ({
-  source,
-  sourceId: sourceId?.toString(),
-  title,
-  company,
-  location,
-  employmentType,
-  seniority,
-  salaryMin,
-  salaryMax,
-  salaryCurrency,
-  publishedAt,
-  createdDate: toDateString(publishedAt),
-  description,
-  fullLink,
-  fullLinkMD5: md5(fullLink),
-});
-
-const requestJson = async (url, source) => {
-  try {
-    const response = await fetch(url, {
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
-    }
-    return await response.json();
-  } catch (error) {
-    console.error(`ERROR fetching ${source}: ${error.message}`);
+}) => {
+  if (typeof title !== "string" || !title.trim() || typeof fullLink !== "string") {
     return null;
   }
+  const url = URL.parse(fullLink);
+  if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password) {
+    return null;
+  }
+  const date = publishedAt == null ? null : new Date(publishedAt);
+  const validDate = date && Number.isFinite(date.getTime()) ? date : null;
+  return {
+    source,
+    sourceId: sourceId?.toString(),
+    title,
+    company,
+    location,
+    employmentType,
+    seniority,
+    salaryMin,
+    salaryMax,
+    salaryCurrency,
+    salaryPeriod,
+    publishedAt: validDate?.toISOString(),
+    createdDate: validDate?.toLocaleDateString(),
+    fullLink,
+    fullLinkMD5: md5(fullLink),
+  };
+};
+
+const requestJson = (url, source) => {
+  const cached = providerCache.get(url);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+
+  const result = (async () => {
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return await response.json();
+    } catch {
+      console.warn("Could not load jobs from " + source);
+      return null;
+    }
+  })();
+  providerCache.set(url, { expiresAt: Date.now() + PROVIDER_CACHE_MS, result });
+  return result;
 };
 
 const getJobicyJobs = async () => {
-  const urls = SEARCH_TERMS.map((tag) => {
-    const params = new URLSearchParams({ count: 100, geo: "usa", tag });
-    return `https://jobicy.com/api/v2/remote-jobs?${params}`;
-  });
-  const responses = await Promise.all(
-    urls.map((url) => requestJson(url, "Jobicy")),
-  );
-  return responses
-    .flatMap((response) => response?.jobs || [])
+  const params = new URLSearchParams({ count: 100, geo: "usa", tag: "engineering" });
+  const response = await requestJson(`https://jobicy.com/api/jobs?${params}`, "Jobicy");
+  return rows(response?.jobs)
     .map((job) =>
       normalizeJob({
         source: "Jobicy",
@@ -93,7 +104,6 @@ const getJobicyJobs = async () => {
         salaryMax: job.salaryMax,
         salaryCurrency: job.salaryCurrency,
         publishedAt: job.pubDate,
-        description: job.jobDescription,
         fullLink: job.url,
       }),
     );
@@ -108,23 +118,21 @@ const getHimalayasJobs = async () => {
     urls.map((url) => requestJson(url, "Himalayas")),
   );
   return responses
-    .flatMap((response) => response?.jobs || [])
+    .flatMap((response) => rows(response?.jobs))
     .map((job) =>
       normalizeJob({
         source: "Himalayas",
         sourceId: job.guid,
         title: job.title,
         company: job.companyName,
-        location: job.locationRestrictions
-          ?.map(({ name }) => name)
-          .join(", "),
+        location: rows(job.locationRestrictions).map(({ name }) => name).filter(Boolean).join(", "),
         employmentType: job.employmentType,
-        seniority: job.seniority?.join(", "),
+        seniority: Array.isArray(job.seniority) ? job.seniority.join(", ") : job.seniority,
         salaryMin: job.minSalary,
         salaryMax: job.maxSalary,
         salaryCurrency: job.currency,
+        salaryPeriod: job.salaryPeriod,
         publishedAt: job.pubDate,
-        description: job.description,
         fullLink: job.applicationLink,
       }),
     );
@@ -151,7 +159,7 @@ const getAdzunaJobs = async () => {
     urls.map((url) => requestJson(url, "Adzuna")),
   );
   return responses
-    .flatMap((response) => response?.results || [])
+    .flatMap((response) => rows(response?.results))
     .map((job) =>
       normalizeJob({
         source: "Adzuna",
@@ -165,7 +173,6 @@ const getAdzunaJobs = async () => {
         salaryMin: job.salary_min,
         salaryMax: job.salary_max,
         publishedAt: job.created,
-        description: job.description,
         fullLink: job.redirect_url,
       }),
     );
@@ -185,7 +192,7 @@ const getGreenhouseJobs = async () => {
     })),
   );
   return responses.flatMap(({ board, response }) =>
-    (response?.jobs || []).map((job) =>
+    rows(response?.jobs).map((job) =>
       normalizeJob({
         source: `Greenhouse:${board}`,
         sourceId: job.id,
@@ -193,7 +200,6 @@ const getGreenhouseJobs = async () => {
         company: board,
         location: job.location?.name,
         publishedAt: job.updated_at,
-        description: job.content,
         fullLink: job.absolute_url,
       }),
     ),
@@ -212,7 +218,7 @@ const getLeverJobs = async () => {
     })),
   );
   return responses.flatMap(({ site, response }) =>
-    (Array.isArray(response) ? response : []).map((job) =>
+    rows(response).map((job) =>
       normalizeJob({
         source: `Lever:${site}`,
         sourceId: job.id,
@@ -220,8 +226,7 @@ const getLeverJobs = async () => {
         company: site,
         location: job.categories?.location,
         employmentType: job.categories?.commitment,
-        publishedAt: job.createdAt || Date.now(),
-        description: job.descriptionPlain || job.description,
+        publishedAt: job.createdAt,
         fullLink: job.hostedUrl || job.applyUrl,
       }),
     ),
@@ -242,7 +247,7 @@ const getAshbyJobs = async () => {
     })),
   );
   return responses.flatMap(({ board, response }) =>
-    (response?.jobs || []).map((job) =>
+    rows(response?.jobs).map((job) =>
       normalizeJob({
         source: `Ashby:${board}`,
         sourceId: job.jobUrl || job.applyUrl,
@@ -253,8 +258,7 @@ const getAshbyJobs = async () => {
         salaryMin: job.compensation?.minValue,
         salaryMax: job.compensation?.maxValue,
         salaryCurrency: job.compensation?.currencyCode,
-        publishedAt: job.publishedAt || job.updatedAt || Date.now(),
-        description: job.descriptionHtml || job.descriptionPlain,
+        publishedAt: job.publishedAt || job.updatedAt,
         fullLink: job.jobUrl || job.applyUrl,
       }),
     ),
@@ -262,7 +266,8 @@ const getAshbyJobs = async () => {
 };
 
 const getProviderJobs = async () => {
-  const results = await Promise.all([
+  if (process.env.JOB_SOURCE_PILOT !== "true") return [];
+  const results = await Promise.allSettled([
     getJobicyJobs(),
     getHimalayasJobs(),
     getAdzunaJobs(),
@@ -270,7 +275,9 @@ const getProviderJobs = async () => {
     getLeverJobs(),
     getAshbyJobs(),
   ]);
-  return results.flat().filter(({ fullLink, title }) => fullLink && title);
+  return results.flatMap((result) =>
+    result.status === "fulfilled" ? result.value.filter(Boolean) : [],
+  );
 };
 
 module.exports = {

@@ -36,28 +36,24 @@ const getJobs = async (req, res) => {
     getFile(defaultSavedJobsFilename),
     userJobsSettingsPromise,
   ]);
-  const currentJobs = dedupeAndRankJobs([
-    ...braintrustJobs,
-    ...feedsJobs,
-    ...providerJobs,
-  ]);
+  const legacyJobs = [...braintrustJobs, ...feedsJobs];
+  const pilot = process.env.JOB_SOURCE_PILOT === "true";
+  const currentJobs = pilot
+    ? dedupeAndRankJobs([...legacyJobs, ...providerJobs])
+    : legacyJobs.sort((a, b) => new Date(b.createdDate) - new Date(a.createdDate));
+  const legacyIds = new Set(legacyJobs.map(({ fullLinkMD5 }) => fullLinkMD5));
   const savedJobs = savedJobsResponse?.ok ? await savedJobsResponse.json() : [];
 
-  const newCurrentJobs = currentJobs.filter(
-    ({ fullLinkMD5 }) =>
-      !savedJobs.find((job) => job.fullLinkMD5 === fullLinkMD5),
-  );
-
-  const jobs = currentJobs.map((currentJob) => {
-    const savedJob = savedJobs.find(
-      ({ fullLinkMD5 }) => fullLinkMD5 === currentJob.fullLinkMD5,
-    );
-    return savedJob ? { ...savedJob, ...currentJob } : currentJob;
-  });
+  const savedById = new Map(savedJobs.map((job) => [job.fullLinkMD5, job]));
+  const jobs = currentJobs.map((job) => ({ ...savedById.get(job.fullLinkMD5), ...job }));
+  const legacyNotificationJobs = jobs.filter(({ fullLinkMD5 }) => legacyIds.has(fullLinkMD5));
 
   await Promise.all([
-    emailUnemailedJobs(jobs, emailToAddress),
-    textRandomJob(newCurrentJobs, textToNumber),
+    emailUnemailedJobs(legacyNotificationJobs, emailToAddress),
+    textRandomJob(
+      legacyNotificationJobs.filter(({ fullLinkMD5 }) => !savedById.has(fullLinkMD5)),
+      textToNumber,
+    ),
   ]);
 
   saveFile(defaultSavedJobsFilename, JSON.stringify(jobs));

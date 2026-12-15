@@ -1,5 +1,3 @@
-const { md5 } = require("../util/md5");
-
 const HIGH_VALUE_TERMS = [
   "ai consultant",
   "artificial intelligence consultant",
@@ -37,18 +35,6 @@ const normalizeText = (value) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-const getJobFingerprint = (job) => {
-  if (!job.company) {
-    return md5(job.fullLink);
-  }
-  return md5(
-    [job.company, job.title, job.location]
-      .map(normalizeText)
-      .filter(Boolean)
-      .join("|"),
-  );
-};
-
 const getJobMatchScore = (job) => {
   const title = normalizeText(job.title);
   const searchable = normalizeText(
@@ -59,47 +45,41 @@ const getJobMatchScore = (job) => {
       const normalizedTerm = normalizeText(term);
       return (
         score +
-        (title.includes(normalizedTerm)
+        ((` ${title} `).includes(` ${normalizedTerm} `)
           ? 8
-          : searchable.includes(normalizedTerm)
+          : (` ${searchable} `).includes(` ${normalizedTerm} `)
             ? 3
             : 0)
       );
     }, 0) +
     SIDE_GIG_TERMS.reduce((score, term) => {
       const normalizedTerm = normalizeText(term);
-      return score + (searchable.includes(normalizedTerm) ? 4 : 0);
+      return score + ((` ${searchable} `).includes(` ${normalizedTerm} `) ? 4 : 0);
     }, 0)
   );
 };
 
 const dedupeAndRankJobs = (jobs) => {
   const seenLinks = new Set();
-  const seenFingerprints = new Set();
   return jobs
     .filter((job) => {
       if (!job?.fullLink || !job?.title) {
         return false;
       }
-      const fingerprint = getJobFingerprint(job);
-      if (seenLinks.has(job.fullLink) || seenFingerprints.has(fingerprint)) {
-        return false;
-      }
+      if (seenLinks.has(job.fullLink)) return false;
       seenLinks.add(job.fullLink);
-      seenFingerprints.add(fingerprint);
-      job.matchScore = getJobMatchScore(job);
-      job.fingerprint = fingerprint;
       return true;
     })
+    .map((job) => ({ ...job, matchScore: getJobMatchScore(job) }))
     .sort(
       (a, b) =>
         b.matchScore - a.matchScore ||
-        new Date(b.createdDate) - new Date(a.createdDate),
+        (Date.parse(b.publishedAt ?? b.createdDate) || 0) -
+          (Date.parse(a.publishedAt ?? a.createdDate) || 0),
     );
 };
 
 module.exports = {
   dedupeAndRankJobs,
-  getJobFingerprint,
   getJobMatchScore,
 };
