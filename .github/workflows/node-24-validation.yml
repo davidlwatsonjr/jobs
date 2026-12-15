@@ -21,8 +21,8 @@ jobs:
           npm24 install --package-lock-only --ignore-scripts express@4 @google-cloud/storage@9
           npm24 install --save-dev --package-lock-only --ignore-scripts eslint@latest
           npm24 pkg set "overrides.rss-to-json.fast-xml-parser=^5.12.1"
+          node -e 'const fs=require("node:fs"); const p=require("./package-lock.json"); for(const k of Object.keys(p.packages)) if(k.endsWith("/fast-xml-parser")) delete p.packages[k]; fs.writeFileSync("package-lock.json",JSON.stringify(p,null,2)+"\n");'
           npm24 install --package-lock-only --ignore-scripts
-          npm24 audit fix --package-lock-only --ignore-scripts || true
           npm24 ci --ignore-scripts
           npm24 audit --json > /tmp/full.json || test -s /tmp/full.json
           npm24 audit --omit=dev --json > /tmp/production.json || test -s /tmp/production.json
