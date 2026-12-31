@@ -4,6 +4,12 @@ run-name: Deploy jobs from ${{ github.ref_name }}
 on:
   push:
     branches: [main]
+    # Skip production deployments when nothing that ships has changed.
+    paths-ignore:
+      - '**/*.md'
+      - '.env.example'
+      - 'test/**'
+      - '.github/workflows/release-policy.yml'
   workflow_dispatch:
 
 permissions:
